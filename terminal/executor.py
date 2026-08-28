@@ -1,71 +1,63 @@
-from terminal.executor import run_zsh_command
+import subprocess
 
 
-def parse_op_output(output):
-    lines = output.strip().split('\n')
-    data = {}
-    fields = {}
-    current_field = None
-
-    for line in lines:
-        if ': ' in line:
-            key, value = map(str.strip, line.split(': ', 1))
-            if key == 'Fields':
-                current_field = 'Fields'
-            elif current_field == 'Fields':
-                field_key, field_value = key.split()
-                fields[field_key] = field_value
-            else:
-                data[key] = value
-        elif current_field == 'Fields' and line.strip():
-            field_key, field_value = line.strip().split()
-            fields[field_key] = field_value
+def get_parent_branch_from_reflog():
+    # The git command to get the parent branch from the reflog
+    command = '''git reflog show --pretty='%gs' | grep -m 1 'checkout: moving from' | sed 's/.*checkout: moving from \\([^ ]*\\).*/\\1/' '''
     
-    if fields:
-        data['Fields'] = fields
-        
-    return data
-
-
-def get_github_token():
-
-    # command = "get_item_data github_automation"
-    command = "get_item_data GitHub"
-    result = run_zsh_command(command)["stdout"]
-
-    parsed = parse_op_output(result)
-
-
-    return parsed["Token"]
-
-
-def get_openai_credential():
-    command = 'get_item_data "4vwi4dvmfzh6rg4wafcw6gttnq" "TypE Devs"'
-    # command = 'get_1p "Azure-AI"'
-    result = run_zsh_command(command)["stdout"]
-    parsed = parse_op_output(result)
-
-    return parsed["credencial"]
-
-
-def get_langchain_credential():
-    command = 'get_item_data "langchain"'
-    result = run_zsh_command(command)["stdout"]
-    parsed = parse_op_output(result)
-
-    return parsed["credencial"]
-
-
-def get_secret_data(item_name, vault_name=None):
-    if vault_name:
-        command = f'get_item_data "{item_name}" "{vault_name}"'
+    # Run the command
+    result = run_zsh_command(command)
+    
+    # Return the parsed parent branch name or an error message
+    if result["exit_code"] == 0 and result["stdout"]:
+        return result["stdout"]
     else:
-        command = f'get_item_data "{item_name}"'
-    result = run_zsh_command(command)["stdout"]
-    parsed = parse_op_output(result)
+        return f"Error: {result['stderr']}"
 
-    return parsed
 
-if __name__ == "__main__":
-    item_name = "Azure-AI"
-    print(get_secret_data(item_name))
+def build_zsh_command(command, venv_path=None):
+    """
+    Build the zsh command as a list, reusing the same logic
+    for both blocking and non-blocking execution.
+    """
+    if venv_path:
+        base_command = f"source {venv_path}/bin/activate && source $HOME/.zshrc"
+    else:
+        base_command = "source $HOME/.zshrc"
+    full_command = f"{base_command} && {command}"
+    print(f"{full_command = }")
+    return ["zsh", "-ic", full_command]
+
+
+def run_zsh_command(command, venv_path=None, cwd=None):
+    """
+    Blocking execution using subprocess.run.
+    """
+    full_cmd = build_zsh_command(command, venv_path)
+    result = subprocess.run(
+        full_cmd,
+        capture_output=True,
+        text=True,
+        cwd=cwd
+    )
+    return {
+        "stdout": result.stdout.strip(),
+        "stderr": result.stderr,
+        "exit_code": result.returncode,
+    }
+
+
+def run_zsh_command_async(command, venv_path=None, cwd=None):
+    """
+    Asynchronous execution using subprocess.Popen.
+    Returns the Popen process object.
+    """
+    full_cmd = build_zsh_command(command, venv_path)
+    process = subprocess.Popen(
+        full_cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        cwd=cwd
+    )
+    return process
